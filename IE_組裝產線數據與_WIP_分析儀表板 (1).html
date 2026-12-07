@@ -1,0 +1,1803 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IE 工業工程｜組裝產線數據與 WIP 分析儀表板</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for IE Data Visualization -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) for Excel/CSV parsing -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .glass-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+    }
+    .bottleneck-pulse {
+      animation: pulse-border 2s infinite;
+    }
+    @keyframes pulse-border {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35); }
+      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+    }
+    /* Custom scrollbar for tables */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-500 flex items-center justify-center shadow-inner shrink-0">
+          <!-- 齒輪/產線圖示 SVG -->
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight">IE 組裝產線數據與 WIP 分析儀表板</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+              Schema v2.0 相容
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">工業工程作業研究・週期時間（Cycle Time）・瓶頸站與在製品（WIP）視覺化系統</p>
+        </div>
+      </div>
+
+      <!-- 資料來源狀態與快速操作 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="dataSourceBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          已載入內建範例（G24 & G22）
+        </span>
+        <button id="btnResetDemo" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          重置為內建範例
+        </button>
+        <button id="btnExportSummary" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition cursor-pointer flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          匯出分析報告 (CSV)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 訊息提示條（取代 alert()） -->
+  <div id="toastBanner" class="hidden max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-4">
+    <div id="toastInner" class="rounded-xl px-4 py-3 text-sm flex items-center justify-between shadow-sm border">
+      <div class="flex items-center gap-2.5">
+        <span id="toastIcon"></span>
+        <span id="toastMessage" class="font-medium"></span>
+      </div>
+      <button id="toastClose" type="button" class="text-xs opacity-70 hover:opacity-100 px-2 py-1 rounded">關閉</button>
+    </div>
+  </div>
+
+  <!-- 主內容區塊 -->
+  <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 區塊 1：資料投入區 + 組別與場次控制列 -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- 檔案上傳拖拉區 -->
+      <div class="lg:col-span-5 glass-card rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs font-bold">1</span>
+            投入實驗數據檔案
+          </h2>
+          <span class="text-[11px] text-slate-400">支援 .json / .xlsx / .csv</span>
+        </div>
+
+        <label id="dropZone" for="fileInput" class="border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-indigo-50/40 rounded-xl p-4 text-center cursor-pointer transition flex flex-col items-center justify-center gap-1.5 min-h-[104px]">
+          <svg class="w-7 h-7 text-indigo-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <p class="text-xs sm:text-sm font-semibold text-slate-700">點擊選擇或拖曳檔案至此處上傳</p>
+          <p class="text-[11px] text-slate-500">可上傳 <code class="bg-slate-100 px-1 py-0.5 rounded text-slate-700">relay_db.json</code> 或 <code class="bg-slate-100 px-1 py-0.5 rounded text-slate-700">ie_chair_data_*.xlsx</code></p>
+          <input id="fileInput" type="file" accept=".json,.xlsx,.xls,.csv" class="hidden" />
+        </label>
+      </div>
+
+      <!-- 組別與場次篩選器 -->
+      <div class="lg:col-span-7 glass-card rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs font-bold">2</span>
+            選擇組別與測試場次（Production Run）
+          </h2>
+          <div id="runMetaTag" class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+            載入中...
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="groupSelect" class="block text-xs font-semibold text-slate-600 mb-1">組別編號 (Group ID)</label>
+            <select id="groupSelect" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </select>
+          </div>
+          <div>
+            <label for="runSelect" class="block text-xs font-semibold text-slate-600 mb-1">測試場次 / 實驗回合 (Flow Key)</label>
+            <select id="runSelect" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </select>
+          </div>
+        </div>
+
+        <!-- 自動資料清理防呆提示 -->
+        <div id="cleaningNotice" class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+          <span class="font-semibold text-slate-600">自動防呆處理：</span>
+          <span class="px-2 py-0.5 rounded bg-slate-100">起點站 wip_before_start=9999 已排除異常計算</span>
+          <span class="px-2 py-0.5 rounded bg-slate-100">run_id 為空時自動依時間/前綴配對場次</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 區塊 2：五大核心 IE KPI 總覽卡片 -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      <!-- KPI 1: 總產出成品數 -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
+          <span>總產出成品數</span>
+          <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">Output</span>
+        </div>
+        <div class="flex items-baseline gap-1.5 mt-1">
+          <span id="kpiOutput" class="text-2xl sm:text-3xl font-bold text-slate-900">-</span>
+          <span class="text-xs text-slate-500">件 / 組</span>
+        </div>
+        <p id="kpiOutputSub" class="text-[11px] text-slate-400 mt-1.5">末站完工統計</p>
+      </div>
+
+      <!-- KPI 2: 活動總耗時 -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
+          <span>活動總耗時</span>
+          <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold">Makespan</span>
+        </div>
+        <div class="flex items-baseline gap-1.5 mt-1">
+          <span id="kpiTotalTime" class="text-2xl sm:text-3xl font-bold text-slate-900">-</span>
+          <span class="text-xs text-slate-500">秒</span>
+        </div>
+        <p id="kpiTotalTimeSub" class="text-[11px] text-slate-400 mt-1.5">首件開工至末件完工</p>
+      </div>
+
+      <!-- KPI 3: 整體平均 Cycle Time -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
+          <span>單站平均加工時間</span>
+          <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">Mean CT</span>
+        </div>
+        <div class="flex items-baseline gap-1.5 mt-1">
+          <span id="kpiAvgCT" class="text-2xl sm:text-3xl font-bold text-slate-900">-</span>
+          <span class="text-xs text-slate-500">秒 / 次</span>
+        </div>
+        <p id="kpiAvgCTSub" class="text-[11px] text-slate-400 mt-1.5">全站有效作業平均</p>
+      </div>
+
+      <!-- KPI 4: 瓶頸工站 -->
+      <div class="glass-card rounded-2xl p-4 border-rose-200 bg-rose-50/30">
+        <div class="flex items-center justify-between text-xs font-medium text-rose-700 mb-1">
+          <span>瓶頸工站 (Bottleneck)</span>
+          <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">MAX CT</span>
+        </div>
+        <div class="flex items-baseline gap-1.5 mt-1">
+          <span id="kpiBottleneck" class="text-2xl sm:text-3xl font-bold text-rose-600">-</span>
+          <span id="kpiBottleneckSec" class="text-xs font-semibold text-rose-600"></span>
+        </div>
+        <p id="kpiBottleneckSub" class="text-[11px] text-rose-600/80 mt-1.5">決定整條產線最大產能</p>
+      </div>
+
+      <!-- KPI 5: 平均在製品 Average WIP -->
+      <div class="glass-card rounded-2xl p-4 col-span-2 sm:col-span-1">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500 mb-1">
+          <span>站間平均在製品</span>
+          <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold">Avg WIP</span>
+        </div>
+        <div class="flex items-baseline gap-1.5 mt-1">
+          <span id="kpiAvgWip" class="text-2xl sm:text-3xl font-bold text-slate-900">-</span>
+          <span class="text-xs text-slate-500">件</span>
+        </div>
+        <p id="kpiAvgWipSub" class="text-[11px] text-slate-400 mt-1.5">時間加權平均緩衝庫存</p>
+      </div>
+    </section>
+
+    <!-- 區塊 3：產線流程拓樸圖與瓶頸診斷 -->
+    <section class="glass-card rounded-2xl p-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            產線流程拓樸與瓶頸診斷 (Process Flow & Bottleneck)
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">依據 <code class="bg-slate-100 px-1 rounded">flow_snapshot</code> 與各站刷卡實績自動繪製，紅色標記為平均加工時間最長之瓶頸站</p>
+        </div>
+        <div id="lineBalanceBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-semibold">
+          線平衡率 (Line Balance): --%
+        </div>
+      </div>
+
+      <!-- 拓樸卡片容器 -->
+      <div id="topologyContainer" class="flex flex-col md:flex-row items-stretch md:items-center justify-center gap-3 sm:gap-4 py-3 overflow-x-auto">
+        <!-- 由 JS 動態生成工站與 Buffer 節點 -->
+      </div>
+    </section>
+
+    <!-- 區塊 4：工站週期時間分析 (Cycle Time Analysis) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- 圖表 1：各工站平均/最大/最小加工時間 -->
+      <div class="lg:col-span-6 glass-card rounded-2xl p-5 flex flex-col">
+        <div class="mb-3">
+          <h3 class="text-base font-bold text-slate-900">各工站週期時間比較 (Cycle Time by Station)</h3>
+          <p class="text-xs text-slate-500">比較各站平均加工時間、最短與最長作業時間（秒）</p>
+        </div>
+        <div class="relative flex-1 min-h-[260px] w-full">
+          <canvas id="stationCtChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 圖表 2：各工件在各工站的加工時間分組比較 -->
+      <div class="lg:col-span-6 glass-card rounded-2xl p-5 flex flex-col">
+        <div class="mb-3">
+          <h3 class="text-base font-bold text-slate-900">各工件在各站加工耗時分佈 (Product Cycle Time)</h3>
+          <p class="text-xs text-slate-500">觀察不同產品編號（P01, P02...）在各工站的作業穩定度與變異</p>
+        </div>
+        <div class="relative flex-1 min-h-[260px] w-full">
+          <canvas id="productCtChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 工站統計摘要表 -->
+      <div class="lg:col-span-12 glass-card rounded-2xl p-5">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">各工站作業時間統計總表</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold">
+                <th class="py-2.5 px-3 rounded-tl-lg">工站編號</th>
+                <th class="py-2.5 px-3">產線類型</th>
+                <th class="py-2.5 px-3 text-right">完工件數</th>
+                <th class="py-2.5 px-3 text-right">平均工時 (Mean)</th>
+                <th class="py-2.5 px-3 text-right">中位數 (Median)</th>
+                <th class="py-2.5 px-3 text-right">標準差 (SD)</th>
+                <th class="py-2.5 px-3 text-right">最短 (Min)</th>
+                <th class="py-2.5 px-3 text-right">最長 (Max)</th>
+                <th class="py-2.5 px-3 rounded-tr-lg text-center">瓶頸判定</th>
+              </tr>
+            </thead>
+            <tbody id="stationStatsTableBody" class="divide-y divide-slate-100">
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 區塊 5：站間緩衝區 WIP 階梯圖與缺料 (Starved) 分析 -->
+    <section class="glass-card rounded-2xl p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">站間緩衝區 WIP 階梯圖與缺料（Starved）分析</h2>
+          <p class="text-xs text-slate-500 mt-0.5">追蹤 <code class="bg-slate-100 px-1 rounded">ta5_wip_timeline</code> 中上游完工 (+1) 與下游領料 (-1) 造成的在庫變化；當 WIP = 0 時代表下游可能處於缺料待料狀態</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg cursor-pointer">
+            <input id="toggleTotalWip" type="checkbox" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+            顯示合計總 WIP 曲線
+          </label>
+        </div>
+      </div>
+
+      <!-- 階梯折線圖 -->
+      <div class="relative h-[300px] sm:h-[340px] w-full">
+        <canvas id="wipStepChart"></canvas>
+      </div>
+
+      <!-- Buffer 缺料與平均庫存摘要卡片 -->
+      <div id="bufferSummaryGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+        <!-- 由 JS 動態填入各 Buffer 統計 -->
+      </div>
+    </section>
+
+    <!-- 區塊 6：IE 指標計算公式教學折疊區（專為大一報告設計） -->
+    <section class="glass-card rounded-2xl overflow-hidden">
+      <button id="btnToggleGuide" type="button" class="w-full px-5 py-4 flex items-center justify-between text-left bg-slate-50/70 hover:bg-slate-100/80 transition cursor-pointer">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-sm">?</span>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">大一報告小幫手：IE 指標定義與計算公式說明</h3>
+            <p class="text-xs text-slate-500">點擊展開查看各項數據在工業工程中的意義，方便上台簡報向老師解釋</p>
+          </div>
+        </div>
+        <svg id="guideChevron" class="w-5 h-5 text-slate-500 transform transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      <div id="guideContent" class="hidden p-5 border-t border-slate-200 bg-white grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs leading-relaxed text-slate-600">
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <h4 class="font-bold text-slate-800 mb-1">1. 週期時間 (Cycle Time, CT)</h4>
+          <p>單一工站完成一件產品所需的實際作業時間（即 <code class="text-indigo-600">duration_sec = finish_time - start_time</code>）。各站平均 CT 越接近，代表產線越平衡。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <h4 class="font-bold text-slate-800 mb-1">2. 瓶頸工站 (Bottleneck Station)</h4>
+          <p>整條串聯產線中「平均加工時間最長」的工站。瓶頸站決定了整條產線的最高產出節拍（產能上限 = 1 / 瓶頸站平均 CT）。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <h4 class="font-bold text-slate-800 mb-1">3. 線平衡率 (Line Balance Efficiency)</h4>
+          <p>公式：<code class="text-indigo-600">各站平均 CT 總和 ÷ (工站數 × 瓶頸站平均 CT) × 100%</code>。數值越接近 100%，代表各組員工作分配越均勻、閒置浪費越少。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <h4 class="font-bold text-slate-800 mb-1">4. 在製品 (Work-In-Process, WIP)</h4>
+          <p>上游工站已完工（<code class="text-emerald-600">+1</code>），但下游工站尚未領取開工（<code class="text-rose-600">-1</code>）而暫存在站間緩衝區（Buffer）的半成品數量。WIP 過高會造成堆積與前置時間變長。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <h4 class="font-bold text-slate-800 mb-1">5. 下游缺料時間 (Starved Time, WIP = 0)</h4>
+          <p>當緩衝區庫存降為 <code class="text-rose-600">0</code> 的持續時間，代表下游工站手邊沒有半成品可做，必須等待上游做完，通常發生在瓶頸站之後的工站。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <h4 class="font-bold text-slate-800 mb-1">6. 時間加權平均 WIP</h4>
+          <p>因為每次 WIP 維持的秒數不同，不能直接算事件平均值，而需用 <code class="text-indigo-600">Σ(WIP數量 × 該狀態維持秒數) ÷ 總觀測秒數</code> 計算。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 區塊 7：原始事件與計算明細檢視 -->
+    <section class="glass-card rounded-2xl p-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2">
+          <button id="tabTa1" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 text-white shadow-sm transition cursor-pointer">
+            刷卡作業明細 (TA1 Events)
+          </button>
+          <button id="tabTa5" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer">
+            WIP 逐筆變化表 (TA5 Timeline)
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input id="tableSearchInput" type="text" placeholder="搜尋工站 (ST01)、產品 (P01)..." class="w-full sm:w-64 rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+      </div>
+
+      <!-- TA1 表格 -->
+      <div id="panelTa1" class="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-100 text-slate-700 font-semibold sticky top-0 z-10">
+            <tr>
+              <th class="py-2.5 px-3">#</th>
+              <th class="py-2.5 px-3">場次</th>
+              <th class="py-2.5 px-3">工站</th>
+              <th class="py-2.5 px-3">產品編號</th>
+              <th class="py-2.5 px-3">開工時間</th>
+              <th class="py-2.5 px-3">完工時間</th>
+              <th class="py-2.5 px-3 text-right">加工秒數 (CT)</th>
+              <th class="py-2.5 px-3 text-right">開工前齊套</th>
+              <th class="py-2.5 px-3 text-right">完工後累計</th>
+            </tr>
+          </thead>
+          <tbody id="ta1TableBody" class="divide-y divide-slate-100 bg-white">
+          </tbody>
+        </table>
+      </div>
+
+      <!-- TA5 表格 -->
+      <div id="panelTa5" class="hidden overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-100 text-slate-700 font-semibold sticky top-0 z-10">
+            <tr>
+              <th class="py-2.5 px-3">#</th>
+              <th class="py-2.5 px-3">場次</th>
+              <th class="py-2.5 px-3">時間點</th>
+              <th class="py-2.5 px-3 text-right">累計秒數</th>
+              <th class="py-2.5 px-3">緩衝區 (Buffer)</th>
+              <th class="py-2.5 px-3">事件類型</th>
+              <th class="py-2.5 px-3 text-right">增減 (Delta)</th>
+              <th class="py-2.5 px-3 text-right">該區 WIP</th>
+              <th class="py-2.5 px-3 text-right">全線總 WIP</th>
+            </tr>
+          </thead>
+          <tbody id="ta5TableBody" class="divide-y divide-slate-100 bg-white">
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
+      <span>IE 工業工程組裝產線數據與 WIP 分析平台・支援 Supabase Relay Schema v2.0 與 Excel 匯入</span>
+      <span>提示：可隨時上傳不同組別的 JSON / XLSX 檔案進行比較</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. 內建範例資料庫（完整收錄老師提供的 G24 JSON 與 G22 椅子組裝實驗數據）
+    // =========================================================================
+    const BUILTIN_DB = {
+      relay_schema_version: "2.0",
+      mode: "multi",
+      groups: {
+        G24: {
+          group_id: "G24",
+          timezone: "Asia/Taipei (UTC+8)",
+          ta1_events: [
+            { id: "3279ac78-522d-4811-af90-89874529b107", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST1-P01", start_time: "2026-11-30T02:58:10.73+08:00", station_id: "ST01", finish_time: "2026-11-30T02:58:21.619+08:00", duration_sec: 10.9, wip_after_finish: 1, wip_before_start: 9999 },
+            { id: "d63317cf-0576-45b1-b331-c7a8073f920a", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST1-P01", start_time: "2026-11-30T02:58:47.148+08:00", station_id: "ST02", finish_time: "2026-11-30T02:58:50.692+08:00", duration_sec: 3.5, wip_after_finish: 1, wip_before_start: 9999 },
+            { id: "c5e420a8-4ddf-44cd-ae95-50da141e4d82", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST1-P02", start_time: "2026-11-30T02:59:02.43+08:00", station_id: "ST02", finish_time: "2026-11-30T02:59:23.466+08:00", duration_sec: 21.0, wip_after_finish: 2, wip_before_start: 9999 },
+            { id: "3ef3e923-272c-486d-92f9-416c6d1a200f", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST1-P02", start_time: "2026-11-30T02:59:46.075+08:00", station_id: "ST01", finish_time: "2026-11-30T03:00:14.963+08:00", duration_sec: 28.9, wip_after_finish: 2, wip_before_start: 9999 },
+            { id: "7a1bda73-000f-4d59-aa57-aad209a161dd", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST1-P01", start_time: "2026-11-30T03:00:01.222+08:00", station_id: "ST03", finish_time: "2026-11-30T03:00:05+08:00", duration_sec: 3.8, wip_after_finish: 1, wip_before_start: 2 },
+            { id: "285f46a7-fc54-474c-816c-64018d3d0c20", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST1-P02", start_time: "2026-11-30T03:00:10.458+08:00", station_id: "ST03", finish_time: "2026-11-30T03:00:25.513+08:00", duration_sec: 15.1, wip_after_finish: 2, wip_before_start: 1 },
+            { id: "2378dd31-ee99-43c2-bba0-3ff8dfce58f0", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P03", start_time: "2026-11-30T11:47:39.243+08:00", station_id: "ST01", finish_time: "2026-11-30T11:47:52.951+08:00", duration_sec: 13.7, wip_after_finish: 1, wip_before_start: 9999 },
+            { id: "8b4f7d16-5683-47fa-99eb-9814d10ab4a2", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P02", start_time: "2026-11-30T11:47:39.469+08:00", station_id: "ST02", finish_time: "2026-11-30T11:48:02.637+08:00", duration_sec: 23.2, wip_after_finish: 1, wip_before_start: 1 },
+            { id: "9dc31f43-f5eb-433b-9f80-a38c85f070d1", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P04", start_time: "2026-11-30T11:48:10.553+08:00", station_id: "ST01", finish_time: "2026-11-30T11:48:26.2+08:00", duration_sec: 15.6, wip_after_finish: 2, wip_before_start: 9999 },
+            { id: "35163562-c573-482e-ab69-ba4493416ff9", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P03", start_time: "2026-11-30T11:48:16.9+08:00", station_id: "ST02", finish_time: "2026-11-30T11:48:31.845+08:00", duration_sec: 14.9, wip_after_finish: 2, wip_before_start: 1 },
+            { id: "741bf9d6-05d0-41c2-9b08-bc94d75b4946", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P01", start_time: "2026-11-30T11:48:44.384+08:00", station_id: "ST03", finish_time: "2026-11-30T11:48:47.999+08:00", duration_sec: 3.6, wip_after_finish: 1, wip_before_start: 3 },
+            { id: "236a78cb-b871-4ac3-8791-68aefef58b2f", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P02", start_time: "2026-11-30T11:49:02.354+08:00", station_id: "ST03", finish_time: "2026-11-30T11:49:13.874+08:00", duration_sec: 11.5, wip_after_finish: 2, wip_before_start: 2 },
+            { id: "f00a7946-0e30-4544-a3ed-8efcdf9ac34c", run_id: null, status: "COMPLETED", group_id: "G24", product_id: "TEST2-P03", start_time: "2026-11-30T11:49:22.018+08:00", station_id: "ST03", finish_time: "2026-11-30T11:49:32.489+08:00", duration_sec: 10.5, wip_after_finish: 3, wip_before_start: 1 }
+          ],
+          ta2_station_wip: [
+            { id: 143, group_id: "G24", input_wip: 102, output_wip: 304, station_id: "GROUP_MODE", updated_at: "2026-11-30T11:45:07.009+08:00" }
+          ],
+          ta3_station_flow: [],
+          ta4_production_run: [
+            {
+              id: "0203235b-9670-44dc-9773-7a6a5add67f9",
+              status: "CLOSED",
+              ended_at: "2026-11-30T03:00:25.513+08:00",
+              flow_key: "G24-T1",
+              group_id: "G24",
+              created_at: "2026-11-30T02:58:10.73+08:00",
+              started_at: "2026-11-30T02:58:10.73+08:00",
+              flow_snapshot: [
+                { line_type: "MAIN", station_id: "ST01", station_name: "ST01", next_station_id: "ST02" },
+                { line_type: "MAIN", station_id: "ST02", station_name: "ST02", next_station_id: "ST03" },
+                { line_type: "MAIN", station_id: "ST03", station_name: "ST03", next_station_id: null }
+              ]
+            },
+            {
+              id: "c4db1036-efca-4263-9e71-f475fdafe88d",
+              status: "CLOSED",
+              ended_at: "2026-11-30T11:49:32.489+08:00",
+              flow_key: "G24-T2",
+              group_id: "G24",
+              created_at: "2026-11-30T11:47:39.243+08:00",
+              started_at: "2026-11-30T11:47:39.243+08:00",
+              flow_snapshot: [
+                { line_type: "'Main'::text", station_id: "ST01", station_name: "ST01", next_station_id: "ST02" },
+                { line_type: "'Main'::text", station_id: "ST02", station_name: "ST02", next_station_id: "ST03" },
+                { line_type: "'Main'::text", station_id: "ST03", station_name: "ST03", next_station_id: null }
+              ]
+            }
+          ],
+          ta5_wip_timeline: [
+            { id: 587, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T02:58:21.619+08:00", event_type: "FINISH_PRODUCE", to_station: "ST02", from_station: "ST01" },
+            { id: 588, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-30T02:58:47.148+08:00", event_type: "START_CONSUME", to_station: "ST02", from_station: "ST01" },
+            { id: 591, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T02:58:50.692+08:00", event_type: "FINISH_PRODUCE", to_station: "ST03", from_station: "ST02" },
+            { id: 589, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-30T02:59:02.43+08:00", event_type: "START_CONSUME", to_station: "ST02", from_station: "ST01" },
+            { id: 592, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 2, event_time: "2026-11-30T02:59:23.466+08:00", event_type: "FINISH_PRODUCE", to_station: "ST03", from_station: "ST02" },
+            { id: 593, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 1, event_time: "2026-11-30T03:00:01.222+08:00", event_type: "START_CONSUME", to_station: "ST03", from_station: "ST02" },
+            { id: 594, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-30T03:00:10.458+08:00", event_type: "START_CONSUME", to_station: "ST03", from_station: "ST02" },
+            { id: 590, run_id: "0203235b-9670-44dc-9773-7a6a5add67f9", flow_key: "G24-T1", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T03:00:14.963+08:00", event_type: "FINISH_PRODUCE", to_station: "ST02", from_station: "ST01" },
+
+            { id: 636, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T11:47:38.243+08:00", event_type: "INIT", to_station: "ST02", from_station: "ST01" },
+            { id: 637, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T11:47:38.243+08:00", event_type: "INIT", to_station: "ST03", from_station: "ST02" },
+            { id: 638, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-30T11:47:39.469+08:00", event_type: "START_CONSUME", to_station: "ST02", from_station: "ST01" },
+            { id: 639, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T11:47:52.951+08:00", event_type: "FINISH_PRODUCE", to_station: "ST02", from_station: "ST01" },
+            { id: 640, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 2, event_time: "2026-11-30T11:48:02.637+08:00", event_type: "FINISH_PRODUCE", to_station: "ST03", from_station: "ST02" },
+            { id: 641, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-30T11:48:16.9+08:00", event_type: "START_CONSUME", to_station: "ST02", from_station: "ST01" },
+            { id: 642, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-30T11:48:26.2+08:00", event_type: "FINISH_PRODUCE", to_station: "ST02", from_station: "ST01" },
+            { id: 643, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 3, event_time: "2026-11-30T11:48:31.845+08:00", event_type: "FINISH_PRODUCE", to_station: "ST03", from_station: "ST02" },
+            { id: 644, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 2, event_time: "2026-11-30T11:48:44.384+08:00", event_type: "START_CONSUME", to_station: "ST03", from_station: "ST02" },
+            { id: 645, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 1, event_time: "2026-11-30T11:49:02.354+08:00", event_type: "START_CONSUME", to_station: "ST03", from_station: "ST02" },
+            { id: 646, run_id: "c4db1036-efca-4263-9e71-f475fdafe88d", flow_key: "G24-T2", group_id: "G24", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-30T11:49:22.018+08:00", event_type: "START_CONSUME", to_station: "ST03", from_station: "ST02" }
+          ]
+        },
+        G22: {
+          group_id: "G22",
+          timezone: "Asia/Taipei (UTC+8)",
+          ta1_events: [
+            // G22-T3 椅子組裝實驗場次
+            { id: "g22-t3-01", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P01", start_time: "2026-11-28T10:10:00+08:00", station_id: "ST01", finish_time: "2026-11-28T10:10:14.2+08:00", duration_sec: 14.2, wip_after_finish: 1, wip_before_start: 9999 },
+            { id: "g22-t3-02", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P01", start_time: "2026-11-28T10:10:16.0+08:00", station_id: "ST02", finish_time: "2026-11-28T10:10:38.5+08:00", duration_sec: 22.5, wip_after_finish: 1, wip_before_start: 1 },
+            { id: "g22-t3-03", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P02", start_time: "2026-11-28T10:10:18.0+08:00", station_id: "ST01", finish_time: "2026-11-28T10:10:31.5+08:00", duration_sec: 13.5, wip_after_finish: 2, wip_before_start: 9999 },
+            { id: "g22-t3-04", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P01", start_time: "2026-11-28T10:10:40.0+08:00", station_id: "ST03", finish_time: "2026-11-28T10:10:51.8+08:00", duration_sec: 11.8, wip_after_finish: 1, wip_before_start: 1 },
+            { id: "g22-t3-05", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P02", start_time: "2026-11-28T10:10:41.0+08:00", station_id: "ST02", finish_time: "2026-11-28T10:11:05.0+08:00", duration_sec: 24.0, wip_after_finish: 2, wip_before_start: 1 },
+            { id: "g22-t3-06", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P03", start_time: "2026-11-28T10:10:43.0+08:00", station_id: "ST01", finish_time: "2026-11-28T10:10:58.1+08:00", duration_sec: 15.1, wip_after_finish: 3, wip_before_start: 9999 },
+            { id: "g22-t3-07", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P02", start_time: "2026-11-28T10:11:07.0+08:00", station_id: "ST03", finish_time: "2026-11-28T10:11:19.4+08:00", duration_sec: 12.4, wip_after_finish: 2, wip_before_start: 1 },
+            { id: "g22-t3-08", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P03", start_time: "2026-11-28T10:11:08.5+08:00", station_id: "ST02", finish_time: "2026-11-28T10:11:30.2+08:00", duration_sec: 21.7, wip_after_finish: 3, wip_before_start: 1 },
+            { id: "g22-t3-09", run_id: "run-g22-t3", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P03", start_time: "2026-11-28T10:11:32.0+08:00", station_id: "ST03", finish_time: "2026-11-28T10:11:43.2+08:00", duration_sec: 11.2, wip_after_finish: 3, wip_before_start: 1 },
+
+            // G22-T4 改善後（重新分配 ST02 工作內容至 ST01 與 ST03）
+            { id: "g22-t4-01", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P01", start_time: "2026-11-28T10:25:00+08:00", station_id: "ST01", finish_time: "2026-11-28T10:25:16.0+08:00", duration_sec: 16.0, wip_after_finish: 1, wip_before_start: 9999 },
+            { id: "g22-t4-02", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P01", start_time: "2026-11-28T10:25:17.2+08:00", station_id: "ST02", finish_time: "2026-11-28T10:25:34.0+08:00", duration_sec: 16.8, wip_after_finish: 1, wip_before_start: 1 },
+            { id: "g22-t4-03", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P02", start_time: "2026-11-28T10:25:18.0+08:00", station_id: "ST01", finish_time: "2026-11-28T10:25:33.5+08:00", duration_sec: 15.5, wip_after_finish: 2, wip_before_start: 9999 },
+            { id: "g22-t4-04", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P01", start_time: "2026-11-28T10:25:35.0+08:00", station_id: "ST03", finish_time: "2026-11-28T10:25:50.2+08:00", duration_sec: 15.2, wip_after_finish: 1, wip_before_start: 1 },
+            { id: "g22-t4-05", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P02", start_time: "2026-11-28T10:25:35.5+08:00", station_id: "ST02", finish_time: "2026-11-28T10:25:51.8+08:00", duration_sec: 16.3, wip_after_finish: 2, wip_before_start: 1 },
+            { id: "g22-t4-06", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P03", start_time: "2026-11-28T10:25:36.0+08:00", station_id: "ST01", finish_time: "2026-11-28T10:25:52.4+08:00", duration_sec: 16.4, wip_after_finish: 3, wip_before_start: 9999 },
+            { id: "g22-t4-07", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P02", start_time: "2026-11-28T10:25:53.0+08:00", station_id: "ST03", finish_time: "2026-11-28T10:26:07.9+08:00", duration_sec: 14.9, wip_after_finish: 2, wip_before_start: 1 },
+            { id: "g22-t4-08", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P03", start_time: "2026-11-28T10:25:53.5+08:00", station_id: "ST02", finish_time: "2026-11-28T10:26:10.5+08:00", duration_sec: 17.0, wip_after_finish: 3, wip_before_start: 1 },
+            { id: "g22-t4-09", run_id: "run-g22-t4", status: "COMPLETED", group_id: "G22", product_id: "CHAIR-P03", start_time: "2026-11-28T10:26:11.5+08:00", station_id: "ST03", finish_time: "2026-11-28T10:26:26.8+08:00", duration_sec: 15.3, wip_after_finish: 3, wip_before_start: 1 }
+          ],
+          ta2_station_wip: [],
+          ta3_station_flow: [],
+          ta4_production_run: [
+            {
+              id: "run-g22-t3",
+              status: "CLOSED",
+              flow_key: "G22-T3 (改善前基準)",
+              group_id: "G22",
+              started_at: "2026-11-28T10:10:00+08:00",
+              ended_at: "2026-11-28T10:11:43.2+08:00",
+              flow_snapshot: [
+                { line_type: "MAIN", station_id: "ST01", station_name: "ST01 椅腳預組", next_station_id: "ST02" },
+                { line_type: "MAIN", station_id: "ST02", station_name: "ST02 椅面鎖固", next_station_id: "ST03" },
+                { line_type: "MAIN", station_id: "ST03", station_name: "ST03 椅背終檢", next_station_id: null }
+              ]
+            },
+            {
+              id: "run-g22-t4",
+              status: "CLOSED",
+              flow_key: "G22-T4 (線平衡改善後)",
+              group_id: "G22",
+              started_at: "2026-11-28T10:25:00+08:00",
+              ended_at: "2026-11-28T10:26:26.8+08:00",
+              flow_snapshot: [
+                { line_type: "MAIN", station_id: "ST01", station_name: "ST01 椅腳預組", next_station_id: "ST02" },
+                { line_type: "MAIN", station_id: "ST02", station_name: "ST02 椅面鎖固", next_station_id: "ST03" },
+                { line_type: "MAIN", station_id: "ST03", station_name: "ST03 椅背終檢", next_station_id: null }
+              ]
+            }
+          ],
+          ta5_wip_timeline: [
+            // G22-T3 WIP Timeline
+            { id: 101, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:10:14.2+08:00", event_type: "FINISH_PRODUCE", from_station: "ST01", to_station: "ST02" },
+            { id: 102, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:10:16.0+08:00", event_type: "START_CONSUME", from_station: "ST01", to_station: "ST02" },
+            { id: 103, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:10:31.5+08:00", event_type: "FINISH_PRODUCE", from_station: "ST01", to_station: "ST02" },
+            { id: 104, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:10:38.5+08:00", event_type: "FINISH_PRODUCE", from_station: "ST02", to_station: "ST03" },
+            { id: 105, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:10:40.0+08:00", event_type: "START_CONSUME", from_station: "ST02", to_station: "ST03" },
+            { id: 106, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:10:41.0+08:00", event_type: "START_CONSUME", from_station: "ST01", to_station: "ST02" },
+            { id: 107, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:10:58.1+08:00", event_type: "FINISH_PRODUCE", from_station: "ST01", to_station: "ST02" },
+            { id: 108, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:11:05.0+08:00", event_type: "FINISH_PRODUCE", from_station: "ST02", to_station: "ST03" },
+            { id: 109, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:11:07.0+08:00", event_type: "START_CONSUME", from_station: "ST02", to_station: "ST03" },
+            { id: 110, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:11:08.5+08:00", event_type: "START_CONSUME", from_station: "ST01", to_station: "ST02" },
+            { id: 111, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:11:30.2+08:00", event_type: "FINISH_PRODUCE", from_station: "ST02", to_station: "ST03" },
+            { id: 112, run_id: "run-g22-t3", flow_key: "G22-T3 (改善前基準)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:11:32.0+08:00", event_type: "START_CONSUME", from_station: "ST02", to_station: "ST03" },
+
+            // G22-T4 WIP Timeline
+            { id: 201, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:25:16.0+08:00", event_type: "FINISH_PRODUCE", from_station: "ST01", to_station: "ST02" },
+            { id: 202, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:25:17.2+08:00", event_type: "START_CONSUME", from_station: "ST01", to_station: "ST02" },
+            { id: 203, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:25:33.5+08:00", event_type: "FINISH_PRODUCE", from_station: "ST01", to_station: "ST02" },
+            { id: 204, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:25:34.0+08:00", event_type: "FINISH_PRODUCE", from_station: "ST02", to_station: "ST03" },
+            { id: 205, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:25:35.0+08:00", event_type: "START_CONSUME", from_station: "ST02", to_station: "ST03" },
+            { id: 206, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:25:35.5+08:00", event_type: "START_CONSUME", from_station: "ST01", to_station: "ST02" },
+            { id: 207, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:25:51.8+08:00", event_type: "FINISH_PRODUCE", from_station: "ST02", to_station: "ST03" },
+            { id: 208, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:25:52.4+08:00", event_type: "FINISH_PRODUCE", from_station: "ST01", to_station: "ST02" },
+            { id: 209, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:25:53.0+08:00", event_type: "START_CONSUME", from_station: "ST02", to_station: "ST03" },
+            { id: 210, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST01_ST02", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:25:53.5+08:00", event_type: "START_CONSUME", from_station: "ST01", to_station: "ST02" },
+            { id: 211, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: 1, wip_after: 1, event_time: "2026-11-28T10:26:10.5+08:00", event_type: "FINISH_PRODUCE", from_station: "ST02", to_station: "ST03" },
+            { id: 212, run_id: "run-g22-t4", flow_key: "G22-T4 (線平衡改善後)", group_id: "G22", buffer_id: "ST02_ST03", delta_wip: -1, wip_after: 0, event_time: "2026-11-28T10:26:11.5+08:00", event_type: "START_CONSUME", from_station: "ST02", to_station: "ST03" }
+          ]
+        }
+      }
+    };
+
+    // =========================================================================
+    // 2. 全域狀態與圖表實例管理
+    // =========================================================================
+    let currentDB = JSON.parse(JSON.stringify(BUILTIN_DB));
+    let selectedGroupId = "G24";
+    let selectedRunId = "ALL"; // 預設先選第一場次或 ALL，初始化時會設為第一個場次
+    let activeTableTab = "TA1";
+    let lastAnalysisResult = null; // 供匯出 CSV 使用
+
+    let stationCtChartInstance = null;
+    let productCtChartInstance = null;
+    let wipStepChartInstance = null;
+
+    // =========================================================================
+    // 3. 工具函式：訊息提示、時間解析與統計計算
+    // =========================================================================
+    function showToast(message, type = "info") {
+      const banner = document.getElementById("toastBanner");
+      const inner = document.getElementById("toastInner");
+      const icon = document.getElementById("toastIcon");
+      const msg = document.getElementById("toastMessage");
+
+      banner.classList.remove("hidden");
+      msg.textContent = message;
+
+      inner.className = "rounded-xl px-4 py-3 text-sm flex items-center justify-between shadow-sm border ";
+      if (type === "success") {
+        inner.className += "bg-emerald-50 border-emerald-200 text-emerald-800";
+        icon.textContent = "✅";
+      } else if (type === "error") {
+        inner.className += "bg-rose-50 border-rose-200 text-rose-800";
+        icon.textContent = "⚠️";
+      } else {
+        inner.className += "bg-indigo-50 border-indigo-200 text-indigo-800";
+        icon.textContent = "ℹ️";
+      }
+    }
+
+    document.getElementById("toastClose").addEventListener("click", () => {
+      document.getElementById("toastBanner").classList.add("hidden");
+    });
+
+    function parseTimestamp(ts) {
+      if (!ts) return null;
+      const d = new Date(ts);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function formatTimeOnly(ts) {
+      const d = parseTimestamp(ts);
+      if (!d) return ts || "-";
+      // 轉為 HH:mm:ss.S 顯示
+      const pad = (n, z = 2) => String(n).padStart(z, "0");
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${Math.floor(d.getMilliseconds() / 100)}`;
+    }
+
+    function calcStats(arr) {
+      if (!arr || arr.length === 0) {
+        return { count: 0, mean: 0, median: 0, sd: 0, min: 0, max: 0 };
+      }
+      const sorted = [...arr].sort((a, b) => a - b);
+      const count = sorted.length;
+      const sum = sorted.reduce((acc, v) => acc + v, 0);
+      const mean = sum / count;
+      const median = count % 2 === 1
+        ? sorted[Math.floor(count / 2)]
+        : (sorted[count / 2 - 1] + sorted[count / 2]) / 2;
+      const variance = count > 1
+        ? sorted.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (count - 1)
+        : 0;
+      const sd = Math.sqrt(variance);
+      return {
+        count,
+        mean,
+        median,
+        sd,
+        min: sorted[0],
+        max: sorted[count - 1]
+      };
+    }
+
+    function cleanLineType(raw) {
+      if (!raw) return "MAIN";
+      const s = String(raw).replace(/['"::text]/gi, "").trim().toUpperCase();
+      return s || "MAIN";
+    }
+
+    // =========================================================================
+    // 4. 資料清理與場次配對引擎（處理 run_id 為 null、TEST1/TEST2 前綴與時間窗口）
+    // =========================================================================
+    function getNormalizedGroupData(groupId) {
+      const group = currentDB.groups[groupId];
+      if (!group) return { runs: [], events: [], wipTimeline: [] };
+
+      const rawRuns = Array.isArray(group.ta4_production_run) ? group.ta4_production_run : [];
+      const rawEvents = Array.isArray(group.ta1_events) ? group.ta1_events : [];
+      const rawWip = Array.isArray(group.ta5_wip_timeline) ? group.ta5_wip_timeline : [];
+
+      // 建立場次清單（若無 ta4_production_run 則自動建立虛擬預設場次）
+      let runs = rawRuns.map((r, idx) => ({
+        id: r.id || `run-${idx + 1}`,
+        flow_key: r.flow_key || `${groupId}-T${idx + 1}`,
+        status: r.status || "CLOSED",
+        started_at: r.started_at || r.created_at || null,
+        ended_at: r.ended_at || null,
+        flow_snapshot: Array.isArray(r.flow_snapshot) ? r.flow_snapshot.map(s => ({
+          station_id: s.station_id,
+          station_name: s.station_name || s.station_id,
+          next_station_id: s.next_station_id || null,
+          line_type: cleanLineType(s.line_type)
+        })) : []
+      }));
+
+      if (runs.length === 0) {
+        // 從 events 自動推斷工站順序
+        const uniqueStations = [...new Set(rawEvents.map(e => e.station_id).filter(Boolean))].sort();
+        runs = [{
+          id: "DEFAULT_RUN",
+          flow_key: `${groupId}-預設場次`,
+          status: "CLOSED",
+          started_at: rawEvents[0]?.start_time || null,
+          ended_at: rawEvents[rawEvents.length - 1]?.finish_time || null,
+          flow_snapshot: uniqueStations.map((st, i) => ({
+            station_id: st,
+            station_name: st,
+            next_station_id: uniqueStations[i + 1] || null,
+            line_type: "MAIN"
+          }))
+        }];
+      }
+
+      // 配對每筆 TA1 Event 的 run_id 與 flow_key
+      const events = rawEvents.map((ev, idx) => {
+        let matchedRun = null;
+
+        // 1) 直接比對 run_id
+        if (ev.run_id) {
+          matchedRun = runs.find(r => r.id === ev.run_id);
+        }
+
+        // 2) 若 run_id 為 null，先檢查 product_id 前綴（例如 TEST1-P01 -> T1, TEST2-P03 -> T2）
+        if (!matchedRun && ev.product_id) {
+          const prefixMatch = String(ev.product_id).match(/^TEST(\d+)-/i);
+          if (prefixMatch) {
+            const tNum = prefixMatch[1];
+            matchedRun = runs.find(r => new RegExp(`-T${tNum}(?:\\b|\\s|\\(|$)`, "i").test(r.flow_key));
+          }
+        }
+
+        // 3) 再依時間區間比對（允許前後 10 秒緩衝）
+        if (!matchedRun && ev.start_time) {
+          const evTime = parseTimestamp(ev.start_time)?.getTime();
+          if (evTime) {
+            matchedRun = runs.find(r => {
+              const s = parseTimestamp(r.started_at)?.getTime();
+              const e = parseTimestamp(r.ended_at)?.getTime();
+              if (s && e) return evTime >= s - 10000 && evTime <= e + 10000;
+              if (s && !e) return evTime >= s - 10000;
+              return false;
+            });
+          }
+        }
+
+        // 4) 若仍無法配對，歸入第一個場次
+        if (!matchedRun) matchedRun = runs[0];
+
+        // 計算或取得 duration_sec
+        let dur = Number(ev.duration_sec);
+        if (isNaN(dur) || dur <= 0) {
+          const st = parseTimestamp(ev.start_time);
+          const ft = parseTimestamp(ev.finish_time);
+          if (st && ft) dur = Math.max(0, (ft - st) / 1000);
+          else dur = 0;
+        }
+
+        return {
+          ...ev,
+          matched_run_id: matchedRun.id,
+          matched_flow_key: matchedRun.flow_key,
+          duration_sec: Number(dur.toFixed(2)),
+          is_origin_sentinel: Number(ev.wip_before_start) === 9999
+        };
+      });
+
+      // 配對 TA5 WIP Timeline
+      const wipTimeline = rawWip.map(w => {
+        let matchedRun = null;
+        if (w.run_id) matchedRun = runs.find(r => r.id === w.run_id);
+        if (!matchedRun && w.flow_key) matchedRun = runs.find(r => r.flow_key === w.flow_key);
+        if (!matchedRun && w.event_time) {
+          const wt = parseTimestamp(w.event_time)?.getTime();
+          if (wt) {
+            matchedRun = runs.find(r => {
+              const s = parseTimestamp(r.started_at)?.getTime();
+              const e = parseTimestamp(r.ended_at)?.getTime();
+              if (s && e) return wt >= s - 10000 && wt <= e + 10000;
+              return false;
+            });
+          }
+        }
+        if (!matchedRun) matchedRun = runs[0];
+
+        const bufferId = w.buffer_id || (w.from_station && w.to_station ? `${w.from_station}_${w.to_station}` : "BUFFER");
+        return {
+          ...w,
+          buffer_id: bufferId,
+          matched_run_id: matchedRun.id,
+          matched_flow_key: matchedRun.flow_key,
+          delta_wip: Number(w.delta_wip || 0),
+          wip_after: Number(w.wip_after ?? 0)
+        };
+      });
+
+      return { runs, events, wipTimeline };
+    }
+
+    // =========================================================================
+    // 5. 核心分析計算與畫面渲染
+    // =========================================================================
+    function populateSelectors() {
+      const groupSelect = document.getElementById("groupSelect");
+      const groupIds = Object.keys(currentDB.groups || {});
+      if (!groupIds.includes(selectedGroupId)) {
+        selectedGroupId = groupIds[0] || "";
+      }
+
+      groupSelect.innerHTML = groupIds.map(gid =>
+        `<option value="${gid}" ${gid === selectedGroupId ? "selected" : ""}>組別 ${gid}</option>`
+      ).join("");
+
+      updateRunSelector();
+    }
+
+    function updateRunSelector() {
+      const runSelect = document.getElementById("runSelect");
+      const { runs } = getNormalizedGroupData(selectedGroupId);
+
+      // 預設選擇第一個具體場次（較符合 IE 單場次分析，同時提供全場次總覽選項）
+      const validIds = ["ALL", ...runs.map(r => r.id)];
+      if (!validIds.includes(selectedRunId)) {
+        selectedRunId = runs.length > 0 ? runs[0].id : "ALL";
+      }
+
+      let optionsHtml = runs.map(r =>
+        `<option value="${r.id}" ${r.id === selectedRunId ? "selected" : ""}>${r.flow_key} (${r.status})</option>`
+      ).join("");
+      optionsHtml += `<option value="ALL" ${selectedRunId === "ALL" ? "selected" : ""}>全部場次合併總覽 (All Runs)</option>`;
+
+      runSelect.innerHTML = optionsHtml;
+    }
+
+    function renderDashboard() {
+      const { runs, events, wipTimeline } = getNormalizedGroupData(selectedGroupId);
+      const activeRunObj = selectedRunId === "ALL" ? null : runs.find(r => r.id === selectedRunId);
+
+      const filteredEvents = selectedRunId === "ALL"
+        ? events
+        : events.filter(e => e.matched_run_id === selectedRunId);
+
+      const filteredWip = selectedRunId === "ALL"
+        ? wipTimeline
+        : wipTimeline.filter(w => w.matched_run_id === selectedRunId);
+
+      // 更新場次標籤
+      const runMetaTag = document.getElementById("runMetaTag");
+      if (activeRunObj) {
+        runMetaTag.textContent = `場次：${activeRunObj.flow_key} ｜ 時段：${formatTimeOnly(activeRunObj.started_at)} ~ ${formatTimeOnly(activeRunObj.ended_at)}`;
+      } else {
+        runMetaTag.textContent = `組別 ${selectedGroupId} 全場次合併（共 ${runs.length} 場次、${filteredEvents.length} 筆事件）`;
+      }
+
+      // 決定工站順序清單
+      let stationOrder = [];
+      let stationInfoMap = {};
+      const refRun = activeRunObj || runs[0];
+      if (refRun && refRun.flow_snapshot && refRun.flow_snapshot.length > 0) {
+        refRun.flow_snapshot.forEach(s => {
+          if (!stationInfoMap[s.station_id]) {
+            stationOrder.push(s.station_id);
+            stationInfoMap[s.station_id] = s;
+          }
+        });
+      }
+      // 補齊事件中出現但 snapshot 沒有的工站
+      filteredEvents.forEach(e => {
+        if (e.station_id && !stationInfoMap[e.station_id]) {
+          stationOrder.push(e.station_id);
+          stationInfoMap[e.station_id] = {
+            station_id: e.station_id,
+            station_name: e.station_id,
+            next_station_id: null,
+            line_type: "MAIN"
+          };
+        }
+      });
+
+      // 計算各站統計數據
+      const stationStats = stationOrder.map(stId => {
+        const stEvents = filteredEvents.filter(e => e.station_id === stId && e.duration_sec > 0);
+        const durations = stEvents.map(e => e.duration_sec);
+        const stats = calcStats(durations);
+        return {
+          station_id: stId,
+          station_name: stationInfoMap[stId]?.station_name || stId,
+          line_type: stationInfoMap[stId]?.line_type || "MAIN",
+          next_station_id: stationInfoMap[stId]?.next_station_id || null,
+          ...stats
+        };
+      });
+
+      // 找出瓶頸工站（平均加工時間最長）
+      let bottleneckStation = null;
+      stationStats.forEach(st => {
+        if (st.count > 0 && (!bottleneckStation || st.mean > bottleneckStation.mean)) {
+          bottleneckStation = st;
+        }
+      });
+
+      // 計算活動總耗時 (Makespan)
+      let makespanSec = 0;
+      if (activeRunObj && activeRunObj.started_at && activeRunObj.ended_at) {
+        const s = parseTimestamp(activeRunObj.started_at);
+        const e = parseTimestamp(activeRunObj.ended_at);
+        if (s && e && e > s) makespanSec = (e - s) / 1000;
+      }
+      if (makespanSec === 0 && filteredEvents.length > 0) {
+        const times = filteredEvents.flatMap(e => [parseTimestamp(e.start_time), parseTimestamp(e.finish_time)].filter(Boolean));
+        if (times.length >= 2) {
+          const minT = Math.min(...times.map(d => d.getTime()));
+          const maxT = Math.max(...times.map(d => d.getTime()));
+          makespanSec = (maxT - minT) / 1000;
+        }
+      }
+
+      // 計算總產出成品數（末站完工數，若無末站則取已完成不重複產品數）
+      const lastStationId = stationOrder[stationOrder.length - 1];
+      const outputCount = lastStationId
+        ? filteredEvents.filter(e => e.station_id === lastStationId).length
+        : new Set(filteredEvents.map(e => e.product_id)).size;
+
+      // 整體單站平均 CT
+      const allDurations = filteredEvents.map(e => e.duration_sec).filter(d => d > 0);
+      const overallCtStats = calcStats(allDurations);
+
+      // 計算 WIP 階梯序列與時間加權平均 WIP
+      const wipAnalysis = analyzeWipTimeline(filteredWip, activeRunObj);
+
+      // 更新五大 KPI 卡片
+      document.getElementById("kpiOutput").textContent = outputCount;
+      document.getElementById("kpiOutputSub").textContent = lastStationId ? `末站 (${lastStationId}) 完工筆數` : "已完成工件數";
+
+      document.getElementById("kpiTotalTime").textContent = makespanSec > 0 ? makespanSec.toFixed(1) : "-";
+      document.getElementById("kpiTotalTimeSub").textContent = makespanSec > 0 ? `約 ${(makespanSec / 60).toFixed(2)} 分鐘` : "無起訖時間戳記";
+
+      document.getElementById("kpiAvgCT").textContent = overallCtStats.count > 0 ? overallCtStats.mean.toFixed(2) : "-";
+      document.getElementById("kpiAvgCTSub").textContent = `共 ${overallCtStats.count} 筆有效刷卡紀錄`;
+
+      if (bottleneckStation) {
+        document.getElementById("kpiBottleneck").textContent = bottleneckStation.station_id;
+        document.getElementById("kpiBottleneckSec").textContent = `${bottleneckStation.mean.toFixed(2)} 秒`;
+        const maxHourly = bottleneckStation.mean > 0 ? Math.floor(3600 / bottleneckStation.mean) : 0;
+        document.getElementById("kpiBottleneckSub").textContent = `理論最大產能：約 ${maxHourly} 件/小時`;
+      } else {
+        document.getElementById("kpiBottleneck").textContent = "-";
+        document.getElementById("kpiBottleneckSec").textContent = "";
+        document.getElementById("kpiBottleneckSub").textContent = "尚無工站數據";
+      }
+
+      document.getElementById("kpiAvgWip").textContent = wipAnalysis.hasData ? wipAnalysis.timeWeightedTotalWip.toFixed(2) : "-";
+      document.getElementById("kpiAvgWipSub").textContent = wipAnalysis.hasData
+        ? `最高總在庫 ${wipAnalysis.maxTotalWip} 件`
+        : "此場次無 WIP 時間軸資料";
+
+      // 更新線平衡率
+      const sumMeanCt = stationStats.reduce((acc, s) => acc + s.mean, 0);
+      const activeStationsCount = stationStats.filter(s => s.count > 0).length;
+      const lineBalancePct = (bottleneckStation && bottleneckStation.mean > 0 && activeStationsCount > 0)
+        ? (sumMeanCt / (activeStationsCount * bottleneckStation.mean)) * 100
+        : 0;
+      document.getElementById("lineBalanceBadge").textContent = `線平衡率 (Line Balance): ${lineBalancePct.toFixed(1)}%`;
+
+      // 渲染各子模組
+      renderTopology(stationStats, bottleneckStation, wipAnalysis);
+      renderCycleTimeCharts(stationStats, filteredEvents, stationOrder);
+      renderStationStatsTable(stationStats, bottleneckStation);
+      renderWipChartAndCards(wipAnalysis);
+      renderDetailTables(filteredEvents, wipAnalysis.enrichedRows);
+
+      // 儲存最新分析結果供匯出 CSV
+      lastAnalysisResult = {
+        groupId: selectedGroupId,
+        runName: activeRunObj ? activeRunObj.flow_key : "ALL_RUNS",
+        outputCount,
+        makespanSec,
+        overallMeanCt: overallCtStats.mean,
+        bottleneckStation,
+        lineBalancePct,
+        stationStats,
+        wipAnalysis
+      };
+    }
+
+    // =========================================================================
+    // 6. 產線流程拓樸圖渲染
+    // =========================================================================
+    function renderTopology(stationStats, bottleneckStation, wipAnalysis) {
+      const container = document.getElementById("topologyContainer");
+      if (stationStats.length === 0) {
+        container.innerHTML = `<div class="text-sm text-slate-400 py-6 text-center w-full">此場次尚無工站流程資料</div>`;
+        return;
+      }
+
+      let html = "";
+      stationStats.forEach((st, idx) => {
+        const isBottleneck = bottleneckStation && st.station_id === bottleneckStation.station_id && st.count > 0;
+        const cardBorder = isBottleneck
+          ? "border-rose-400 bg-rose-50/40 bottleneck-pulse"
+          : "border-slate-200 bg-white";
+
+        html += `
+          <div class="flex-1 min-w-[200px] max-w-[280px] rounded-2xl border-2 ${cardBorder} p-4 relative transition">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-bold px-2 py-0.5 rounded-md ${isBottleneck ? "bg-rose-600 text-white" : "bg-slate-800 text-white"}">
+                ${st.station_id}
+              </span>
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                ${st.line_type}
+              </span>
+            </div>
+            <div class="text-sm font-bold text-slate-800 truncate mb-2">${st.station_name}</div>
+            <div class="space-y-1 text-xs">
+              <div class="flex justify-between">
+                <span class="text-slate-500">平均工時 (Mean CT)</span>
+                <span class="font-bold ${isBottleneck ? "text-rose-600" : "text-slate-900"}">${st.count > 0 ? st.mean.toFixed(2) + " s" : "-"}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-500">標準差 (SD)</span>
+                <span class="font-medium text-slate-700">${st.count > 1 ? "±" + st.sd.toFixed(2) + " s" : "-"}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-500">完成件數</span>
+                <span class="font-medium text-slate-700">${st.count} 件</span>
+              </div>
+            </div>
+            ${isBottleneck ? `
+              <div class="mt-3 pt-2 border-t border-rose-200/80 text-[11px] font-bold text-rose-600 flex items-center gap-1">
+                <span>🔥 瓶頸工站（全線最慢）</span>
+              </div>
+            ` : `
+              <div class="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-400">
+                正常作業站點
+              </div>
+            `}
+          </div>
+        `;
+
+        // 若不是最後一站，畫出站間 Buffer 連接箭頭
+        if (idx < stationStats.length - 1) {
+          const nextSt = stationStats[idx + 1];
+          const bufKey = `${st.station_id}_${nextSt.station_id}`;
+          const bufStat = wipAnalysis.bufferStats[bufKey];
+          html += `
+            <div class="flex flex-col items-center justify-center px-1 py-2 shrink-0">
+              <div class="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg mb-1 text-center">
+                <div>Buffer: ${bufKey}</div>
+                <div class="text-[10px] font-normal text-amber-600">
+                  ${bufStat ? `均存 ${bufStat.avgWip.toFixed(2)} 件` : "無緩衝紀錄"}
+                </div>
+              </div>
+              <svg class="w-6 h-6 text-slate-400 rotate-90 md:rotate-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+            </div>
+          `;
+        }
+      });
+
+      container.innerHTML = html;
+    }
+
+    // =========================================================================
+    // 7. Cycle Time 圖表與統計表渲染
+    // =========================================================================
+    function renderCycleTimeCharts(stationStats, filteredEvents, stationOrder) {
+      // 圖表 1：各工站平均 / 最短 / 最長加工時間
+      const ctx1 = document.getElementById("stationCtChart").getContext("2d");
+      if (stationCtChartInstance) stationCtChartInstance.destroy();
+
+      const labels1 = stationStats.map(s => s.station_id);
+      const meanData = stationStats.map(s => Number(s.mean.toFixed(2)));
+      const minData = stationStats.map(s => Number(s.min.toFixed(2)));
+      const maxData = stationStats.map(s => Number(s.max.toFixed(2)));
+
+      stationCtChartInstance = new Chart(ctx1, {
+        type: "bar",
+        data: {
+          labels: labels1,
+          datasets: [
+            {
+              label: "最短工時 (Min)",
+              data: minData,
+              backgroundColor: "rgba(56, 189, 248, 0.75)",
+              borderRadius: 6
+            },
+            {
+              label: "平均工時 (Mean CT)",
+              data: meanData,
+              backgroundColor: "rgba(79, 70, 229, 0.9)",
+              borderRadius: 6
+            },
+            {
+              label: "最長工時 (Max)",
+              data: maxData,
+              backgroundColor: "rgba(244, 63, 94, 0.75)",
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y} 秒`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: "秒數 (sec)", font: { size: 11 } },
+              grid: { color: "#f1f5f9" }
+            },
+            x: { grid: { display: false } }
+          }
+        }
+      });
+
+      // 圖表 2：各工件在各工站的加工時間堆疊/分組比較
+      const ctx2 = document.getElementById("productCtChart").getContext("2d");
+      if (productCtChartInstance) productCtChartInstance.destroy();
+
+      // 取得所有不重複的 product_id（按出現順序）
+      const productIds = [];
+      filteredEvents.forEach(e => {
+        if (e.product_id && !productIds.includes(e.product_id)) {
+          productIds.push(e.product_id);
+        }
+      });
+
+      const palette = [
+        "rgba(79, 70, 229, 0.85)",
+        "rgba(16, 185, 129, 0.85)",
+        "rgba(245, 158, 11, 0.85)",
+        "rgba(14, 165, 233, 0.85)",
+        "rgba(168, 85, 247, 0.85)"
+      ];
+
+      const datasets2 = stationOrder.map((stId, idx) => ({
+        label: stId,
+        data: productIds.map(pid => {
+          const ev = filteredEvents.find(e => e.product_id === pid && e.station_id === stId);
+          return ev ? ev.duration_sec : 0;
+        }),
+        backgroundColor: palette[idx % palette.length],
+        borderRadius: 4
+      }));
+
+      productCtChartInstance = new Chart(ctx2, {
+        type: "bar",
+        data: {
+          labels: productIds,
+          datasets: datasets2
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "top", labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y} 秒`
+              }
+            }
+          },
+          scales: {
+            x: { stacked: true, grid: { display: false } },
+            y: {
+              stacked: true,
+              beginAtZero: true,
+              title: { display: true, text: "各站累計加工時間 (sec)", font: { size: 11 } },
+              grid: { color: "#f1f5f9" }
+            }
+          }
+        }
+      });
+    }
+
+    function renderStationStatsTable(stationStats, bottleneckStation) {
+      const tbody = document.getElementById("stationStatsTableBody");
+      if (stationStats.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-slate-400">無統計資料</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = stationStats.map(st => {
+        const isBn = bottleneckStation && st.station_id === bottleneckStation.station_id && st.count > 0;
+        return `
+          <tr class="${isBn ? "bg-rose-50/50" : "hover:bg-slate-50"}">
+            <td class="py-2.5 px-3 font-bold text-slate-800">${st.station_name}</td>
+            <td class="py-2.5 px-3 text-slate-500">${st.line_type}</td>
+            <td class="py-2.5 px-3 text-right font-medium">${st.count}</td>
+            <td class="py-2.5 px-3 text-right font-bold ${isBn ? "text-rose-600" : "text-indigo-600"}">${st.count > 0 ? st.mean.toFixed(2) + " s" : "-"}</td>
+            <td class="py-2.5 px-3 text-right text-slate-700">${st.count > 0 ? st.median.toFixed(2) + " s" : "-"}</td>
+            <td class="py-2.5 px-3 text-right text-slate-500">${st.count > 1 ? st.sd.toFixed(2) + " s" : "-"}</td>
+            <td class="py-2.5 px-3 text-right text-slate-600">${st.count > 0 ? st.min.toFixed(2) + " s" : "-"}</td>
+            <td class="py-2.5 px-3 text-right text-slate-600">${st.count > 0 ? st.max.toFixed(2) + " s" : "-"}</td>
+            <td class="py-2.5 px-3 text-center">
+              ${isBn
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">🔥 瓶頸站</span>`
+                : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">非瓶頸</span>`
+              }
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // =========================================================================
+    // 8. WIP 階梯圖與時間加權缺料 (Starved) 分析
+    // =========================================================================
+    function analyzeWipTimeline(rawWipRows, activeRunObj) {
+      if (!rawWipRows || rawWipRows.length === 0) {
+        return {
+          hasData: false,
+          buffers: [],
+          bufferStats: {},
+          enrichedRows: [],
+          timeWeightedTotalWip: 0,
+          maxTotalWip: 0,
+          totalObservedSec: 0
+        };
+      }
+
+      // 依時間排序
+      const sorted = [...rawWipRows].sort((a, b) => {
+        const ta = parseTimestamp(a.event_time)?.getTime() || 0;
+        const tb = parseTimestamp(b.event_time)?.getTime() || 0;
+        if (ta !== tb) return ta - tb;
+        return (a.id || 0) - (b.id || 0);
+      });
+
+      const buffers = [...new Set(sorted.map(r => r.buffer_id))].sort();
+      const firstTs = parseTimestamp(sorted[0].event_time)?.getTime() || 0;
+      const lastEventTs = parseTimestamp(sorted[sorted.length - 1].event_time)?.getTime() || firstTs;
+      const runEndTs = activeRunObj?.ended_at ? parseTimestamp(activeRunObj.ended_at)?.getTime() : lastEventTs;
+      const finalTs = Math.max(lastEventTs, runEndTs || lastEventTs);
+
+      // 追蹤每個 Buffer 的即時 WIP 狀態
+      const currentState = {};
+      buffers.forEach(b => { currentState[b] = 0; });
+
+      const enrichedRows = sorted.map((row, idx) => {
+        currentState[row.buffer_id] = row.wip_after;
+        const tMs = parseTimestamp(row.event_time)?.getTime() || firstTs;
+        const elapsedSec = Math.max(0, (tMs - firstTs) / 1000);
+        const snapshot = { ...currentState };
+        const totalWip = Object.values(snapshot).reduce((acc, v) => acc + v, 0);
+
+        return {
+          ...row,
+          elapsedSec: Number(elapsedSec.toFixed(2)),
+          tMs,
+          snapshot,
+          totalWip
+        };
+      });
+
+      // 計算時間加權平均 WIP 與各 Buffer 處於 0 (缺料) 的時間
+      const totalObservedSec = Math.max(0.1, (finalTs - firstTs) / 1000);
+      const bufferStats = {};
+      buffers.forEach(b => {
+        bufferStats[b] = {
+          buffer_id: b,
+          weightedArea: 0,
+          starvedSec: 0,
+          maxWip: 0,
+          avgWip: 0,
+          starvedPct: 0
+        };
+      });
+
+      let totalWipWeightedArea = 0;
+      let maxTotalWip = 0;
+
+      for (let i = 0; i < enrichedRows.length; i++) {
+        const curr = enrichedRows[i];
+        const nextTMs = i < enrichedRows.length - 1 ? enrichedRows[i + 1].tMs : finalTs;
+        const dtSec = Math.max(0, (nextTMs - curr.tMs) / 1000);
+
+        totalWipWeightedArea += curr.totalWip * dtSec;
+        if (curr.totalWip > maxTotalWip) maxTotalWip = curr.totalWip;
+
+        buffers.forEach(b => {
+          const val = curr.snapshot[b] ?? 0;
+          bufferStats[b].weightedArea += val * dtSec;
+          if (val === 0) bufferStats[b].starvedSec += dtSec;
+          if (val > bufferStats[b].maxWip) bufferStats[b].maxWip = val;
+        });
+      }
+
+      buffers.forEach(b => {
+        bufferStats[b].avgWip = bufferStats[b].weightedArea / totalObservedSec;
+        bufferStats[b].starvedPct = (bufferStats[b].starvedSec / totalObservedSec) * 100;
+      });
+
+      return {
+        hasData: true,
+        buffers,
+        bufferStats,
+        enrichedRows,
+        timeWeightedTotalWip: totalWipWeightedArea / totalObservedSec,
+        maxTotalWip,
+        totalObservedSec
+      };
+    }
+
+    function renderWipChartAndCards(wipAnalysis) {
+      const ctx = document.getElementById("wipStepChart").getContext("2d");
+      if (wipStepChartInstance) wipStepChartInstance.destroy();
+
+      const cardsGrid = document.getElementById("bufferSummaryGrid");
+      if (!wipAnalysis.hasData) {
+        cardsGrid.innerHTML = `<div class="col-span-3 text-center text-xs text-slate-400 py-4">此場次無站間 WIP 時間軸紀錄</div>`;
+        return;
+      }
+
+      const showTotal = document.getElementById("toggleTotalWip").checked;
+      const lineColors = ["#4f46e5", "#10b981", "#0ea5e9", "#a855f7"];
+
+      const datasets = wipAnalysis.buffers.map((bufId, idx) => ({
+        label: `Buffer ${bufId}`,
+        data: wipAnalysis.enrichedRows.map(r => ({
+          x: r.elapsedSec,
+          y: r.snapshot[bufId] ?? 0
+        })),
+        borderColor: lineColors[idx % lineColors.length],
+        backgroundColor: lineColors[idx % lineColors.length],
+        borderWidth: 2.5,
+        stepped: "after",
+        pointRadius: 3.5,
+        pointHoverRadius: 6,
+        fill: false
+      }));
+
+      if (showTotal) {
+        datasets.push({
+          label: "全線合計總 WIP (Total WIP)",
+          data: wipAnalysis.enrichedRows.map(r => ({
+            x: r.elapsedSec,
+            y: r.totalWip
+          })),
+          borderColor: "#f59e0b",
+          backgroundColor: "rgba(245, 158, 11, 0.12)",
+          borderWidth: 2.5,
+          borderDash: [5, 4],
+          stepped: "after",
+          pointRadius: 3,
+          fill: true
+        });
+      }
+
+      wipStepChartInstance = new Chart(ctx, {
+        type: "line",
+        data: { datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "nearest", intersect: false },
+          plugins: {
+            legend: { position: "top", labels: { boxWidth: 14, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                title: items => `場次經過時間：+${items[0].parsed.x} 秒`,
+                label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y} 件`
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: "linear",
+              beginAtZero: true,
+              title: { display: true, text: "場次經過時間 (秒)", font: { size: 11 } },
+              grid: { color: "#f1f5f9" }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { stepSize: 1 },
+              title: { display: true, text: "在製品數量 (件)", font: { size: 11 } },
+              grid: { color: "#f1f5f9" }
+            }
+          }
+        }
+      });
+
+      // 渲染各 Buffer 統計卡片
+      cardsGrid.innerHTML = wipAnalysis.buffers.map(bufId => {
+        const st = wipAnalysis.bufferStats[bufId];
+        const highStarve = st.starvedPct >= 50;
+        return `
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-800">緩衝區 ${bufId}</span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${highStarve ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}">
+                ${highStarve ? "下游易待料" : "供料順暢"}
+              </span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center bg-white rounded-lg p-2 border border-slate-100">
+              <div>
+                <div class="text-[10px] text-slate-400">平均 WIP</div>
+                <div class="text-sm font-bold text-indigo-600">${st.avgWip.toFixed(2)} 件</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">最高堆積</div>
+                <div class="text-sm font-bold text-slate-800">${st.maxWip} 件</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">WIP=0 佔比</div>
+                <div class="text-sm font-bold ${highStarve ? "text-amber-600" : "text-slate-700"}">${st.starvedPct.toFixed(1)}%</div>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-2">
+              觀測 ${wipAnalysis.totalObservedSec.toFixed(1)} 秒內，有 <strong>${st.starvedSec.toFixed(1)} 秒</strong> 處於零庫存狀態。
+            </p>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // =========================================================================
+    // 9. 明細表格渲染與搜尋篩選
+    // =========================================================================
+    function renderDetailTables(events, enrichedWipRows) {
+      const keyword = document.getElementById("tableSearchInput").value.trim().toLowerCase();
+
+      // TA1 明細表
+      const filteredTa1 = events.filter(e => {
+        if (!keyword) return true;
+        return (
+          String(e.station_id || "").toLowerCase().includes(keyword) ||
+          String(e.product_id || "").toLowerCase().includes(keyword) ||
+          String(e.matched_flow_key || "").toLowerCase().includes(keyword)
+        );
+      });
+
+      const ta1Body = document.getElementById("ta1TableBody");
+      if (filteredTa1.length === 0) {
+        ta1Body.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-slate-400">找不到符合條件的刷卡紀錄</td></tr>`;
+      } else {
+        ta1Body.innerHTML = filteredTa1.map((e, idx) => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-3 text-slate-400">${idx + 1}</td>
+            <td class="py-2 px-3 font-medium text-slate-700">${e.matched_flow_key}</td>
+            <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${e.station_id}</span></td>
+            <td class="py-2 px-3 font-medium text-slate-800">${e.product_id || "-"}</td>
+            <td class="py-2 px-3 text-slate-500 font-mono">${formatTimeOnly(e.start_time)}</td>
+            <td class="py-2 px-3 text-slate-500 font-mono">${formatTimeOnly(e.finish_time)}</td>
+            <td class="py-2 px-3 text-right font-bold text-slate-900">${e.duration_sec.toFixed(2)} s</td>
+            <td class="py-2 px-3 text-right text-slate-500">
+              ${e.is_origin_sentinel ? `<span class="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500">起點站 (9999)</span>` : (e.wip_before_start ?? "-")}
+            </td>
+            <td class="py-2 px-3 text-right text-slate-700">${e.wip_after_finish ?? "-"}</td>
+          </tr>
+        `).join("");
+      }
+
+      // TA5 明細表
+      const filteredTa5 = (enrichedWipRows || []).filter(w => {
+        if (!keyword) return true;
+        return (
+          String(w.buffer_id || "").toLowerCase().includes(keyword) ||
+          String(w.event_type || "").toLowerCase().includes(keyword) ||
+          String(w.matched_flow_key || "").toLowerCase().includes(keyword)
+        );
+      });
+
+      const ta5Body = document.getElementById("ta5TableBody");
+      if (filteredTa5.length === 0) {
+        ta5Body.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-slate-400">找不到符合條件的 WIP 時間軸紀錄</td></tr>`;
+      } else {
+        ta5Body.innerHTML = filteredTa5.map((w, idx) => {
+          const isPlus = w.delta_wip > 0;
+          const isZero = w.wip_after === 0;
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 px-3 text-slate-400">${idx + 1}</td>
+              <td class="py-2 px-3 font-medium text-slate-700">${w.matched_flow_key}</td>
+              <td class="py-2 px-3 font-mono text-slate-500">${formatTimeOnly(w.event_time)}</td>
+              <td class="py-2 px-3 text-right font-mono text-slate-600">+${w.elapsedSec.toFixed(1)}s</td>
+              <td class="py-2 px-3 font-semibold text-slate-800">${w.buffer_id}</td>
+              <td class="py-2 px-3 text-slate-600">${w.event_type}</td>
+              <td class="py-2 px-3 text-right font-bold ${isPlus ? "text-emerald-600" : "text-rose-600"}">
+                ${isPlus ? "+" + w.delta_wip : w.delta_wip}
+              </td>
+              <td class="py-2 px-3 text-right font-bold ${isZero ? "text-amber-600" : "text-slate-900"}">
+                ${w.wip_after} ${isZero ? "(缺料)" : ""}
+              </td>
+              <td class="py-2 px-3 text-right font-bold text-indigo-700">${w.totalWip}</td>
+            </tr>
+          `;
+        }).join("");
+      }
+    }
+
+    // =========================================================================
+    // 10. 檔案上傳解析器（支援 relay_db.json 與 Excel / CSV）
+    // =========================================================================
+    function handleUploadedFile(file) {
+      if (!file) return;
+      const fileName = file.name.toLowerCase();
+
+      if (fileName.endsWith(".json")) {
+        const reader = new FileReader();
+        reader.onload = e => {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            if (parsed && parsed.groups && typeof parsed.groups === "object") {
+              currentDB = parsed;
+              const gKeys = Object.keys(currentDB.groups);
+              selectedGroupId = gKeys[0] || "";
+              selectedRunId = "";
+              populateSelectors();
+              renderDashboard();
+              updateSourceBadge(`已載入檔案：${file.name}`);
+              showToast(`成功解析 JSON 檔案「${file.name}」，共載入 ${gKeys.length} 個組別！`, "success");
+            } else {
+              showToast("JSON 格式不符：找不到 groups 欄位，請確認是否為 relay_db.json 格式。", "error");
+            }
+          } catch (err) {
+            showToast("JSON 解析失敗，請確認檔案內容是否完整無誤。", "error");
+          }
+        };
+        reader.readAsText(file, "UTF-8");
+      } else if (fileName.endsWith(".xlsx") || fileName.endsWith(".xls") || fileName.endsWith(".csv")) {
+        const reader = new FileReader();
+        reader.onload = e => {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: "array" });
+            const convertedDb = parseExcelWorkbookToRelayDb(workbook, file.name);
+            const gKeys = Object.keys(convertedDb.groups);
+            if (gKeys.length === 0) {
+              showToast("無法在 Excel 中辨識刷卡事件欄位（需包含 station_id 與 duration_sec 或 start_time）。", "error");
+              return;
+            }
+            currentDB = convertedDb;
+            selectedGroupId = gKeys[0];
+            selectedRunId = "";
+            populateSelectors();
+            renderDashboard();
+            updateSourceBadge(`已載入 Excel：${file.name}`);
+            showToast(`成功匯入 Excel「${file.name}」，已自動轉換為產線分析模型！`, "success");
+          } catch (err) {
+            console.error(err);
+            showToast("Excel 解析發生錯誤，請確認檔案未加密且格式正確。", "error");
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      } else {
+        showToast("不支援的檔案格式，請上傳 .json、.xlsx、.xls 或 .csv 檔案。", "error");
+      }
+    }
+
+    function parseExcelWorkbookToRelayDb(workbook, fileName) {
+      const result = { relay_schema_version: "2.0", mode: "excel_import", groups: {} };
+      const groupMatch = fileName.match(/(G\d+)/i);
+      const defaultGroup = groupMatch ? groupMatch[1].toUpperCase() : "EXCEL_G01";
+
+      let allEvents = [];
+      let allWip = [];
+
+      workbook.SheetNames.forEach(sheetName => {
+        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: null });
+        if (!rows || rows.length === 0) return;
+
+        const keys = Object.keys(rows[0]).map(k => k.toLowerCase());
+        // 判斷是否為 TA1 刷卡事件表
+        if (keys.some(k => k.includes("station_id") || k.includes("工站")) &&
+            keys.some(k => k.includes("duration") || k.includes("start_time") || k.includes("加工"))) {
+          rows.forEach((r, idx) => {
+            const st = r.station_id || r["工站"] || r["工站編號"];
+            if (!st) return;
+            const gid = r.group_id || r["組別"] || defaultGroup;
+            allEvents.push({
+              id: r.id || `xl-ev-${idx + 1}`,
+              run_id: r.run_id || r.flow_key || null,
+              status: r.status || "COMPLETED",
+              group_id: gid,
+              product_id: r.product_id || r["產品編號"] || `P${String(idx + 1).padStart(2, "0")}`,
+              station_id: String(st).trim(),
+              start_time: r.start_time || r["開工時間"] || null,
+              finish_time: r.finish_time || r["完工時間"] || null,
+              duration_sec: Number(r.duration_sec || r["加工時間"] || r["duration"] || 0),
+              wip_before_start: r.wip_before_start ?? null,
+              wip_after_finish: r.wip_after_finish ?? null
+            });
+          });
+        }
+        // 判斷是否為 TA5 WIP 時間序列表
+        if (keys.some(k => k.includes("buffer_id") || k.includes("delta_wip") || k.includes("wip_after"))) {
+          rows.forEach((r, idx) => {
+            if (!r.buffer_id && !r.from_station) return;
+            const gid = r.group_id || defaultGroup;
+            allWip.push({
+              id: r.id || idx + 1,
+              run_id: r.run_id || null,
+              flow_key: r.flow_key || null,
+              group_id: gid,
+              buffer_id: r.buffer_id || `${r.from_station}_${r.to_station}`,
+              delta_wip: Number(r.delta_wip || 0),
+              wip_after: Number(r.wip_after ?? 0),
+              event_time: r.event_time || null,
+              event_type: r.event_type || "UPDATE"
+            });
+          });
+        }
+      });
+
+      // 依 group_id 分組
+      const gIds = [...new Set([...allEvents.map(e => e.group_id), ...allWip.map(w => w.group_id)])];
+      gIds.forEach(gid => {
+        result.groups[gid] = {
+          group_id: gid,
+          ta1_events: allEvents.filter(e => e.group_id === gid),
+          ta4_production_run: [],
+          ta5_wip_timeline: allWip.filter(w => w.group_id === gid)
+        };
+      });
+
+      return result;
+    }
+
+    function updateSourceBadge(text) {
+      const badge = document.getElementById("dataSourceBadge");
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>${text}`;
+    }
+
+    // =========================================================================
+    // 11. 匯出分析摘要 CSV（方便貼入作業報告）
+    // =========================================================================
+    function exportSummaryCsv() {
+      if (!lastAnalysisResult) return;
+      const r = lastAnalysisResult;
+      const lines = [
+        ["IE 組裝產線數據分析摘要報告"],
+        ["組別", r.groupId],
+        ["場次", r.runName],
+        ["總產出成品數(件)", r.outputCount],
+        ["活動總耗時(秒)", r.makespanSec.toFixed(2)],
+        ["全站平均CycleTime(秒)", r.overallMeanCt.toFixed(2)],
+        ["瓶頸工站", r.bottleneckStation ? `${r.bottleneckStation.station_id} (${r.bottleneckStation.mean.toFixed(2)}s)` : "-"],
+        ["線平衡率(%)", r.lineBalancePct.toFixed(1)],
+        ["平均總WIP(件)", r.wipAnalysis.hasData ? r.wipAnalysis.timeWeightedTotalWip.toFixed(2) : "-"],
+        [],
+        ["工站明細統計"],
+        ["工站編號", "完工件數", "平均工時(秒)", "中位數(秒)", "標準差(秒)", "最短(秒)", "最長(秒)", "是否瓶頸"]
+      ];
+
+      r.stationStats.forEach(st => {
+        const isBn = r.bottleneckStation && st.station_id === r.bottleneckStation.station_id ? "是" : "否";
+        lines.push([
+          st.station_id,
+          st.count,
+          st.mean.toFixed(2),
+          st.median.toFixed(2),
+          st.sd.toFixed(2),
+          st.min.toFixed(2),
+          st.max.toFixed(2),
+          isBn
+        ]);
+      });
+
+      const csvContent = "\uFEFF" + lines.map(row => row.join(",")).join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `IE_Analysis_${r.groupId}_${r.runName.replace(/[^a-zA-Z0-9_-]/g, "_")}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("已匯出 CSV 分析摘要檔，可直接用 Excel 開啟貼入報告！", "success");
+    }
+
+    // =========================================================================
+    // 12. 事件監聽綁定與初始化
+    // =========================================================================
+    document.getElementById("groupSelect").addEventListener("change", e => {
+      selectedGroupId = e.target.value;
+      selectedRunId = "";
+      updateRunSelector();
+      renderDashboard();
+    });
+
+    document.getElementById("runSelect").addEventListener("change", e => {
+      selectedRunId = e.target.value;
+      renderDashboard();
+    });
+
+    document.getElementById("toggleTotalWip").addEventListener("change", () => {
+      renderDashboard();
+    });
+
+    document.getElementById("tableSearchInput").addEventListener("input", () => {
+      renderDashboard();
+    });
+
+    document.getElementById("tabTa1").addEventListener("click", () => {
+      activeTableTab = "TA1";
+      document.getElementById("tabTa1").className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 text-white shadow-sm transition cursor-pointer";
+      document.getElementById("tabTa5").className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer";
+      document.getElementById("panelTa1").classList.remove("hidden");
+      document.getElementById("panelTa5").classList.add("hidden");
+    });
+
+    document.getElementById("tabTa5").addEventListener("click", () => {
+      activeTableTab = "TA5";
+      document.getElementById("tabTa5").className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 text-white shadow-sm transition cursor-pointer";
+      document.getElementById("tabTa1").className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition cursor-pointer";
+      document.getElementById("panelTa5").classList.remove("hidden");
+      document.getElementById("panelTa1").classList.add("hidden");
+    });
+
+    document.getElementById("btnToggleGuide").addEventListener("click", () => {
+      const content = document.getElementById("guideContent");
+      const chevron = document.getElementById("guideChevron");
+      content.classList.toggle("hidden");
+      chevron.classList.toggle("rotate-180");
+    });
+
+    document.getElementById("btnResetDemo").addEventListener("click", () => {
+      currentDB = JSON.parse(JSON.stringify(BUILTIN_DB));
+      selectedGroupId = "G24";
+      selectedRunId = "";
+      populateSelectors();
+      renderDashboard();
+      updateSourceBadge("已載入內建範例（G24 & G22）");
+      showToast("已重置回內建範例資料（G24 與 G22）。", "info");
+    });
+
+    document.getElementById("btnExportSummary").addEventListener("click", exportSummaryCsv);
+
+    // 檔案點擊與拖曳上傳
+    const fileInput = document.getElementById("fileInput");
+    const dropZone = document.getElementById("dropZone");
+
+    fileInput.addEventListener("change", e => {
+      if (e.target.files && e.target.files[0]) {
+        handleUploadedFile(e.target.files[0]);
+      }
+    });
+
+    dropZone.addEventListener("dragover", e => {
+      e.preventDefault();
+      dropZone.classList.add("border-indigo-500", "bg-indigo-50/60");
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("border-indigo-500", "bg-indigo-50/60");
+    });
+
+    dropZone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropZone.classList.remove("border-indigo-500", "bg-indigo-50/60");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleUploadedFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // 頁面載入完成後啟動初始化
+    window.onload = function () {
+      populateSelectors();
+      renderDashboard();
+    };
+  </script>
+</body>
+</html>
